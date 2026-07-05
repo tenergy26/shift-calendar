@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>シフトカレンダー</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="シフト">
+<meta name="theme-color" content="#223a70">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+  :root {
+    --bg: #223a70;
+    --card: #ffffff;
+    --text: #1f2430;
+    --muted: #8a90a0;
+    --accent: #4f7cff;
+    --sun: #e05a5a;
+    --sat: #4a7edb;
+    --border: #e5e7ee;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: calc(16px + env(safe-area-inset-top)) 12px calc(40px + env(safe-area-inset-bottom));
+  }
+  .app { max-width: 520px; margin: 0 auto; }
+
+  /* ヘッダー */
+  .header {
+    display: flex; align-items: center; justify-content: center;
+    margin-bottom: 12px;
+  }
+  .month-label { font-size: 20px; font-weight: 700; color: #fff; }
+  .mode-btn {
+    border: none; background: var(--card); color: var(--accent);
+    font-size: 13px; font-weight: 700; padding: 9px 18px; border-radius: 10px;
+    cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.08);
+  }
+  .mode-btn.editing { background: var(--accent); color: #fff; }
+  .footer-actions { display: flex; justify-content: flex-end; }
+
+  /* シフトパレット */
+  .palette-wrap {
+    background: var(--card); border-radius: var(--radius);
+    padding: 12px; margin-top: 12px; margin-bottom: 12px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.06);
+  }
+  .palette-title {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+    margin-bottom: 8px;
+  }
+  .palette-title .manage-btn { align-self: flex-start; }
+  .palette-title span { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .manage-btn {
+    border: none; background: none; color: var(--accent);
+    font-size: 12px; font-weight: 600; cursor: pointer; padding: 4px;
+  }
+  .palette { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    display: flex; align-items: center; gap: 6px;
+    padding: 8px 12px; border-radius: 20px; font-size: 13px; font-weight: 600;
+    border: 2px solid var(--border); background: #fafbfc;
+    cursor: pointer; user-select: none; transition: border-color .15s, background .15s;
+  }
+  .chip .dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+  .chip.active { border-color: var(--accent); background: #eef3ff; }
+  .hint { font-size: 11px; color: var(--muted); margin-top: 8px; }
+
+  /* カレンダー */
+  .calendar {
+    background: var(--card); border-radius: var(--radius);
+    padding: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.06);
+    margin-bottom: 12px;
+  }
+  .weekdays, .week { display: grid; grid-template-columns: repeat(7, 1fr); }
+  .weekdays div {
+    text-align: center; font-size: 11px; font-weight: 700; color: var(--muted);
+    padding: 6px 0;
+  }
+  .weekdays div:first-child { color: var(--sun); }
+  .weekdays div:last-child { color: var(--sat); }
+  .day {
+    min-height: 82px; border-radius: 10px; padding: 4px 3px;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    transition: background .1s;
+  }
+  body.editing .day:not(.empty) { cursor: pointer; }
+  body.editing .day:not(.empty):hover { background: #f2f4f8; }
+  .day .num {
+    font-size: 13px; font-weight: 600; width: 24px; height: 24px;
+    display: flex; align-items: center; justify-content: center; border-radius: 50%;
+  }
+  .day.sun .num { color: var(--sun); }
+  .day.sat .num { color: var(--sat); }
+  .day.today .num { background: var(--accent); color: #fff; }
+  .day .badge {
+    width: 96%; font-size: 11px; font-weight: 700; text-align: center;
+    padding: 3px 0 2px; border-radius: 6px; color: #fff; line-height: 1.3;
+    overflow: hidden; white-space: nowrap;
+  }
+  .day .badge small { display: block; font-size: 9px; font-weight: 500; opacity: .9; }
+  .day.empty { cursor: default; }
+
+  /* モーダル */
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(20,24,35,.45);
+    display: none; align-items: flex-end; justify-content: center; z-index: 10;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    background: var(--card); width: 100%; max-width: 520px;
+    border-radius: 18px 18px 0 0; padding: 18px 16px 28px;
+    max-height: 85vh; overflow-y: auto;
+  }
+  @media (min-width: 560px) {
+    .modal-bg { align-items: center; }
+    .modal { border-radius: 18px; }
+  }
+  .modal h2 { font-size: 16px; margin-bottom: 4px; }
+  .modal .note { font-size: 11px; color: var(--muted); margin-bottom: 14px; }
+  .type-row {
+    display: grid; grid-template-columns: 34px 1fr 30px; gap: 8px;
+    align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border);
+  }
+  .type-row input[type="color"] {
+    width: 34px; height: 34px; border: none; border-radius: 8px;
+    background: none; cursor: pointer; padding: 0;
+  }
+  .type-fields { display: flex; flex-direction: column; gap: 6px; }
+  .type-fields .row2 { display: flex; gap: 6px; align-items: center; }
+  .type-fields input[type="text"] {
+    width: 100%; padding: 7px 10px; border: 1px solid var(--border);
+    border-radius: 8px; font-size: 14px; font-weight: 600;
+  }
+  .type-fields input[type="time"] {
+    padding: 5px 6px; border: 1px solid var(--border); border-radius: 8px;
+    font-size: 13px; font-family: inherit;
+  }
+  .type-fields .tilde { color: var(--muted); font-size: 12px; }
+  .type-fields .break-in {
+    width: 54px; padding: 5px 6px; border: 1px solid var(--border);
+    border-radius: 8px; font-size: 13px;
+  }
+  .type-fields .unit { font-size: 11px; color: var(--muted); }
+  .del-btn {
+    border: none; background: none; color: #d05555; font-size: 18px;
+    cursor: pointer; padding: 4px;
+  }
+  .add-type-btn {
+    width: 100%; margin-top: 12px; padding: 11px; border: 2px dashed var(--border);
+    border-radius: 10px; background: none; color: var(--accent);
+    font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  .modal-actions { display: flex; gap: 8px; margin-top: 16px; }
+  .modal-actions button {
+    flex: 1; padding: 12px; border: none; border-radius: 10px;
+    font-size: 14px; font-weight: 700; cursor: pointer;
+  }
+  .close-btn { background: var(--accent); color: #fff; }
+  .io-row { display: flex; gap: 8px; margin-top: 10px; }
+  .io-row button {
+    flex: 1; padding: 9px; border: 1px solid var(--border); border-radius: 10px;
+    background: #fafbfc; color: var(--muted); font-size: 12px; font-weight: 600;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <div class="month-label" id="monthLabel"></div>
+  </div>
+
+  <div class="calendar">
+    <div class="weekdays">
+      <div>日</div><div>月</div><div>火</div><div>水</div><div>木</div><div>金</div><div>土</div>
+    </div>
+    <div id="grid"></div>
+  </div>
+
+  <div class="footer-actions">
+    <button class="mode-btn" id="modeBtn">編集</button>
+  </div>
+
+  <div class="palette-wrap" id="paletteWrap">
+    <div class="palette-title">
+      <button class="manage-btn" id="manageBtn">シフト編集</button>
+      <span>シフトを選んで日付をタップ</span>
+    </div>
+    <div class="palette" id="palette"></div>
+    <div class="hint">同じシフトの日をもう一度タップすると消せます</div>
+  </div>
+
+</div>
+
+<div class="modal-bg" id="modalBg">
+  <div class="modal">
+    <h2>シフトの編集</h2>
+    <p class="note">名前・色・時間帯・休憩を設定できます。時間を空にすると「休み」扱い(勤務時間に含めません)。</p>
+    <div id="typeList"></div>
+    <button class="add-type-btn" id="addTypeBtn">＋ シフトを追加</button>
+    <div class="io-row">
+      <button id="exportBtn">データを書き出す</button>
+      <button id="importBtn">データを読み込む</button>
+    </div>
+    <input type="file" id="importFile" accept=".json" style="display:none">
+    <div class="modal-actions">
+      <button class="close-btn" id="closeModalBtn">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = "shift-calendar-v1";
+
+const DEFAULT_TYPES = [
+  { id: "t1", name: "日勤", color: "#4f7cff", start: "09:00", end: "18:00", breakMin: 60 },
+  { id: "t2", name: "早番", color: "#3aa876", start: "07:00", end: "16:00", breakMin: 60 },
+  { id: "t3", name: "遅番", color: "#e8903a", start: "13:00", end: "22:00", breakMin: 60 },
+  { id: "t4", name: "夜勤", color: "#8b5cf6", start: "22:00", end: "07:00", breakMin: 60 },
+  { id: "t5", name: "休み", color: "#9aa1af", start: "", end: "", breakMin: 0 },
+];
+
+let state = load();
+let view = new Date();
+view.setDate(1);
+let selectedType = state.types[0] ? state.types[0].id : null;
+let editMode = false; // 起動時は閲覧モード(誤タップ防止)
+
+function load() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const s = JSON.parse(raw);
+      if (s && Array.isArray(s.types) && s.shifts) return s;
+    }
+  } catch (e) {}
+  return { types: JSON.parse(JSON.stringify(DEFAULT_TYPES)), shifts: {} };
+}
+function save() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function pad(n) { return String(n).padStart(2, "0"); }
+function keyOf(y, m, d) { return y + "-" + pad(m + 1) + "-" + pad(d); }
+function typeById(id) { return state.types.find(t => t.id === id); }
+
+// 文字色: 背景の明るさで白/黒を選ぶ
+function textColorFor(hex) {
+  const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
+  return (r * 299 + g * 587 + b * 114) / 1000 > 160 ? "#333" : "#fff";
+}
+
+/* ---------- パレット ---------- */
+function renderPalette() {
+  const el = document.getElementById("palette");
+  el.innerHTML = "";
+  state.types.forEach(t => {
+    const chip = document.createElement("div");
+    chip.className = "chip" + (selectedType === t.id ? " active" : "");
+    chip.innerHTML = '<span class="dot" style="background:' + t.color + '"></span>' + esc(t.name);
+    chip.onclick = () => { selectedType = t.id; renderPalette(); };
+    el.appendChild(chip);
+  });
+}
+
+/* ---------- カレンダー ---------- */
+function renderCalendar() {
+  const y = view.getFullYear(), m = view.getMonth();
+  document.getElementById("monthLabel").textContent = y + "年" + (m + 1) + "月";
+
+  const grid = document.getElementById("grid");
+  grid.innerHTML = "";
+  const first = new Date(y, m, 1).getDay();
+  const days = new Date(y, m + 1, 0).getDate();
+  const today = new Date();
+  const cells = [];
+  for (let i = 0; i < first; i++) cells.push(null);
+  for (let d = 1; d <= days; d++) cells.push(d);
+  while (cells.length % 7 !== 0) cells.push(null);
+
+  for (let w = 0; w < cells.length / 7; w++) {
+    const week = document.createElement("div");
+    week.className = "week";
+    for (let i = 0; i < 7; i++) {
+      const d = cells[w * 7 + i];
+      const cell = document.createElement("div");
+      if (d === null) {
+        cell.className = "day empty";
+      } else {
+        cell.className = "day" + (i === 0 ? " sun" : "") + (i === 6 ? " sat" : "");
+        if (y === today.getFullYear() && m === today.getMonth() && d === today.getDate()) {
+          cell.className += " today";
+        }
+        const k = keyOf(y, m, d);
+        let html = '<div class="num">' + d + "</div>";
+        const t = typeById(state.shifts[k]);
+        if (t) {
+          const time = t.start && t.end
+            ? "<small>" + t.start + "-</small><small>" + t.end + "</small>"
+            : "";
+          html += '<div class="badge" style="background:' + t.color + ";color:" + textColorFor(t.color) + '">' + esc(t.name) + time + "</div>";
+        }
+        cell.innerHTML = html;
+        cell.onclick = () => onDayTap(k);
+      }
+      week.appendChild(cell);
+    }
+    grid.appendChild(week);
+  }
+
+  // マス幅に収まらない時刻表記は横方向に縮小してぴったり収める
+  grid.querySelectorAll(".badge small").forEach(s => {
+    if (s.scrollWidth > s.clientWidth) {
+      s.style.transform = "scaleX(" + ((s.clientWidth - 2) / s.scrollWidth) + ")";
+    }
+  });
+}
+
+function onDayTap(k) {
+  if (!editMode || !selectedType) return;
+  if (state.shifts[k] === selectedType) delete state.shifts[k];
+  else state.shifts[k] = selectedType;
+  save();
+  renderCalendar();
+}
+
+/* ---------- シフト編集モーダル ---------- */
+function renderTypeList() {
+  const el = document.getElementById("typeList");
+  el.innerHTML = "";
+  state.types.forEach(t => {
+    const row = document.createElement("div");
+    row.className = "type-row";
+
+    const color = document.createElement("input");
+    color.type = "color"; color.value = t.color;
+    color.oninput = () => { t.color = color.value; commit(); };
+
+    const fields = document.createElement("div");
+    fields.className = "type-fields";
+    const name = document.createElement("input");
+    name.type = "text"; name.value = t.name; name.placeholder = "シフト名";
+    name.oninput = () => { t.name = name.value; commit(); };
+    const row2 = document.createElement("div");
+    row2.className = "row2";
+    const start = document.createElement("input");
+    start.type = "time"; start.value = t.start;
+    start.oninput = () => { t.start = start.value; commit(); };
+    const tilde = document.createElement("span");
+    tilde.className = "tilde"; tilde.textContent = "〜";
+    const end = document.createElement("input");
+    end.type = "time"; end.value = t.end;
+    end.oninput = () => { t.end = end.value; commit(); };
+    const brk = document.createElement("input");
+    brk.type = "number"; brk.className = "break-in"; brk.min = 0; brk.step = 5;
+    brk.value = t.breakMin || 0;
+    brk.oninput = () => { t.breakMin = Number(brk.value) || 0; commit(); };
+    const unit = document.createElement("span");
+    unit.className = "unit"; unit.textContent = "休憩(分)";
+    row2.append(start, tilde, end, brk, unit);
+    fields.append(name, row2);
+
+    const del = document.createElement("button");
+    del.className = "del-btn"; del.textContent = "🗑";
+    del.onclick = () => {
+      if (!confirm('「' + t.name + '」を削除しますか?\nカレンダー上のこのシフトも消えます。')) return;
+      state.types = state.types.filter(x => x.id !== t.id);
+      for (const k in state.shifts) if (state.shifts[k] === t.id) delete state.shifts[k];
+      if (selectedType === t.id) selectedType = state.types[0] ? state.types[0].id : null;
+      commit();
+      renderTypeList();
+    };
+
+    row.append(color, fields, del);
+    el.appendChild(row);
+  });
+}
+function commit() {
+  save();
+  renderPalette();
+  renderCalendar();
+}
+
+document.getElementById("addTypeBtn").onclick = () => {
+  state.types.push({
+    id: "t" + Date.now(),
+    name: "新しいシフト",
+    color: "#e05a8a",
+    start: "09:00", end: "17:00", breakMin: 60,
+  });
+  commit();
+  renderTypeList();
+};
+
+document.getElementById("manageBtn").onclick = () => {
+  renderTypeList();
+  document.getElementById("modalBg").classList.add("open");
+};
+document.getElementById("closeModalBtn").onclick = () => {
+  document.getElementById("modalBg").classList.remove("open");
+};
+document.getElementById("modalBg").onclick = (e) => {
+  if (e.target === document.getElementById("modalBg")) {
+    document.getElementById("modalBg").classList.remove("open");
+  }
+};
+
+/* ---------- データ入出力 ---------- */
+document.getElementById("exportBtn").onclick = () => {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "シフトデータ.json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+document.getElementById("importBtn").onclick = () => document.getElementById("importFile").click();
+document.getElementById("importFile").onchange = (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const s = JSON.parse(reader.result);
+      if (!s || !Array.isArray(s.types) || typeof s.shifts !== "object") throw new Error();
+      if (!confirm("現在のデータを読み込んだ内容で置き換えます。よろしいですか?")) return;
+      state = s;
+      selectedType = state.types[0] ? state.types[0].id : null;
+      commit();
+      renderTypeList();
+    } catch (err) {
+      alert("読み込めませんでした。書き出したJSONファイルを選んでください。");
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = "";
+};
+
+/* ---------- ナビ ---------- */
+/* ---------- 編集/閲覧モード ---------- */
+function renderMode() {
+  const btn = document.getElementById("modeBtn");
+  btn.textContent = editMode ? "完了" : "編集";
+  btn.classList.toggle("editing", editMode);
+  document.body.classList.toggle("editing", editMode);
+  document.getElementById("paletteWrap").style.display = editMode ? "" : "none";
+}
+document.getElementById("modeBtn").onclick = () => { editMode = !editMode; renderMode(); };
+
+/* ---------- スワイプで月切り替え ---------- */
+(() => {
+  const cal = document.querySelector(".calendar");
+  let startX = 0, startY = 0;
+  cal.addEventListener("touchstart", e => {
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+  }, { passive: true });
+  cal.addEventListener("touchend", e => {
+    const dx = e.changedTouches[0].clientX - startX;
+    const dy = e.changedTouches[0].clientY - startY;
+    // 横に50px以上、かつ縦より明確に横方向の動きのときだけ反応
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      view.setMonth(view.getMonth() + (dx < 0 ? 1 : -1));
+      renderCalendar();
+    }
+  }, { passive: true });
+})();
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+renderPalette();
+renderCalendar();
+renderMode();
+</script>
+</body>
+</html>
